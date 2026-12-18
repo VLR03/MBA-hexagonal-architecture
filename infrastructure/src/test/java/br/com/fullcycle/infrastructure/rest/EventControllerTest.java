@@ -1,6 +1,7 @@
 package br.com.fullcycle.infrastructure.rest;
 
 import br.com.fullcycle.domain.customer.Customer;
+import br.com.fullcycle.domain.event.Event;
 import br.com.fullcycle.domain.event.EventId;
 import br.com.fullcycle.domain.partner.Partner;
 import br.com.fullcycle.domain.customer.CustomerRepository;
@@ -23,6 +24,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
 
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
@@ -109,4 +112,70 @@ class EventControllerTest {
         var actualEvent = eventRepository.eventOfId(EventId.with(eventId)).get();
         Assertions.assertEquals(1, actualEvent.allTickets().size());
     }
+
+    @Test
+    @DisplayName("Deve consultar as duas representações e cancelar o evento via REST")
+    void testGetAndCancelEvent() throws Exception {
+        // given
+        final var event = eventRepository.create(Event.newEvent(
+                "Disney on Ice", "2021-01-01", 100, disney));
+        final var id = event.eventId().value();
+
+        // when / then
+        mvc.perform(MockMvcRequestBuilders.get("/events/{id}", id))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(id))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.name").value("Disney on Ice"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.date").value("2021-01-01"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.totalSpots").value(100))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.status").value("ACTIVE"));
+
+        mvc.perform(MockMvcRequestBuilders.get("/events/{id}", id).header("X-Public", "true"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.content().json(mapper.writeValueAsString(
+                        Map.of("id", id, "status", "ACTIVE")), true));
+
+        mvc.perform(MockMvcRequestBuilders.post("/events/{id}/cancel", id))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(id))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.status").value("CANCELLED"));
+
+        mvc.perform(MockMvcRequestBuilders.get("/events/{id}", id))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.status").value("CANCELLED"));
+
+        mvc.perform(MockMvcRequestBuilders.get("/events/{id}", id).header("X-Public", "true"))
+                .andExpect(MockMvcResultMatchers.status().isOk())
+                .andExpect(MockMvcResultMatchers.content().json(mapper.writeValueAsString(
+                        Map.of("id", id, "status", "CANCELLED")), true));
+
+        mvc.perform(MockMvcRequestBuilders.post("/events/{id}/cancel", id))
+                .andExpect(MockMvcResultMatchers.status().isUnprocessableEntity())
+                .andExpect(MockMvcResultMatchers.content().string("Event already cancelled"));
+
+        mvc.perform(MockMvcRequestBuilders.post("/events/{id}/subscribe", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new SubscribeDTO(johnDoe.customerId().value(), null))))
+                .andExpect(MockMvcResultMatchers.status().isUnprocessableEntity())
+                .andExpect(MockMvcResultMatchers.content().string("Event is cancelled"));
+    }
+
+    @Test
+    @DisplayName("Deve responder 404 em ambos os presenters e 422 no comando para evento inexistente")
+    void testEventNotFound() throws Exception {
+        final var id = EventId.unique().value();
+
+        mvc.perform(MockMvcRequestBuilders.get("/events/{id}", id))
+                .andExpect(MockMvcResultMatchers.status().isNotFound())
+                .andExpect(MockMvcResultMatchers.content().string(""));
+
+        mvc.perform(MockMvcRequestBuilders.get("/events/{id}", id).header("X-Public", "true"))
+                .andExpect(MockMvcResultMatchers.status().isNotFound())
+                .andExpect(MockMvcResultMatchers.content().string(""));
+
+        mvc.perform(MockMvcRequestBuilders.post("/events/{id}/cancel", id))
+                .andExpect(MockMvcResultMatchers.status().isUnprocessableEntity())
+                .andExpect(MockMvcResultMatchers.content().string("Event not found"));
+    }
+
 }

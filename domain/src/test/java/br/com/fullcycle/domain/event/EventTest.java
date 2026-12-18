@@ -179,4 +179,68 @@ public class EventTest {
         // then
         Assertions.assertEquals(expectedError, actualError.getMessage());
     }
+
+    @Test
+    @DisplayName("Deve cancelar um evento ativo e registrar EventCancelled")
+    public void testCancelEvent() {
+        // given
+        final var partner = Partner.newPartner("Disney", "41.536.538/0001-00", "disney@gmail.com");
+        final var event = Event.newEvent("Disney on Ice", "2021-01-01", 10, partner);
+        Assertions.assertEquals(EventStatus.ACTIVE, event.status());
+
+        // when
+        event.cancel();
+
+        // then
+        Assertions.assertEquals(EventStatus.CANCELLED, event.status());
+        Assertions.assertEquals(1, event.allDomainEvents().size());
+        final var domainEvent = Assertions.assertInstanceOf(EventCancelled.class, event.allDomainEvents().iterator().next());
+        Assertions.assertEquals("event.cancelled", domainEvent.type());
+        Assertions.assertEquals(event.eventId().value(), domainEvent.eventId());
+        Assertions.assertNotNull(domainEvent.domainEventId());
+        Assertions.assertNotNull(domainEvent.occurredOn());
+
+        final var restored = Event.restore(event.eventId().value(), event.name().value(),
+                event.date().toString(), event.totalSpots(), event.partnerId().value(),
+                event.allTickets(), event.status());
+        Assertions.assertEquals(EventStatus.CANCELLED, restored.status());
+        Assertions.assertTrue(restored.allDomainEvents().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Não deve cancelar um evento duas vezes")
+    public void testCancelEventTwice() {
+        // given
+        final var partner = Partner.newPartner("Disney", "41.536.538/0001-00", "disney@gmail.com");
+        final var event = Event.newEvent("Disney on Ice", "2021-01-01", 10, partner);
+        event.cancel();
+
+        // when
+        final var error = Assertions.assertThrows(ValidationException.class, event::cancel);
+
+        // then
+        Assertions.assertEquals("Event already cancelled", error.getMessage());
+        Assertions.assertEquals(EventStatus.CANCELLED, event.status());
+        Assertions.assertEquals(1, event.allDomainEvents().size());
+    }
+
+    @Test
+    @DisplayName("Não deve reservar um lugar em um evento cancelado")
+    public void testReserveTicketWhenEventIsCancelled() {
+        // given
+        final var partner = Partner.newPartner("Disney", "41.536.538/0001-00", "disney@gmail.com");
+        final var customer = Customer.newCustomer("John Doe", "123.456.789-01", "john.doe@gmail.com");
+        final var event = Event.newEvent("Disney on Ice", "2021-01-01", 10, partner);
+        event.cancel();
+
+        // when
+        final var error = Assertions.assertThrows(ValidationException.class,
+                () -> event.reserveTicket(customer.customerId()));
+
+        // then
+        Assertions.assertEquals("Event is cancelled", error.getMessage());
+        Assertions.assertTrue(event.allTickets().isEmpty());
+        Assertions.assertEquals(1, event.allDomainEvents().size());
+    }
+
 }

@@ -26,6 +26,7 @@ public class Event {
     private LocalDate date;
     private int totalSpots;
     private PartnerId partnerId;
+    private EventStatus status = EventStatus.ACTIVE;
 
     public Event(
             final EventId eventId,
@@ -64,10 +65,43 @@ public class Event {
             final String partnerId,
             final Set<EventTicket> tickets
     ) {
-        return new Event(EventId.with(id), name, date, totalSpots, PartnerId.with(partnerId), tickets);
+        return restore(id, name, date, totalSpots, partnerId, tickets, EventStatus.ACTIVE);
+    }
+
+    public static Event restore(
+            final String id,
+            final String name,
+            final String date,
+            final int totalSpots,
+            final String partnerId,
+            final Set<EventTicket> tickets,
+            final EventStatus status
+    ) {
+        final var event = new Event(EventId.with(id), name, date, totalSpots, PartnerId.with(partnerId), tickets);
+        if (status == null) {
+            throw new ValidationException("Invalid status for Event");
+        }
+        event.status = status;
+        return event;
+    }
+
+    public void cancel() {
+        if (status == EventStatus.CANCELLED) {
+            throw new ValidationException("Event already cancelled");
+        }
+        this.status = EventStatus.CANCELLED;
+        this.domainEvents.add(new EventCancelled(eventId()));
+    }
+
+    public EventStatus status() {
+        return status;
     }
 
     public EventTicket reserveTicket(final CustomerId aCustomerId) {
+        if (status == EventStatus.CANCELLED) {
+            throw new ValidationException("Event is cancelled");
+        }
+
         this.allTickets().stream()
                 .filter(it -> Objects.equals(it.customerId(), aCustomerId))
                 .findFirst()

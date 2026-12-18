@@ -170,4 +170,28 @@ class SubscribeCustomerToEventUseCaseTest {
         // then
         Assertions.assertEquals(expectedError, actualException.getMessage());
     }
+
+    @Test
+    @DisplayName("Não deve inscrever um cliente em um evento cancelado")
+    public void testSubscribeToCancelledEvent() {
+        // given
+        final var partner = Partner.newPartner("Disney", "41.536.538/0001-00", "disney@gmail.com");
+        final var event = Event.newEvent("Disney on Ice", "2021-01-01", 10, partner);
+        final var customer = Customer.newCustomer("Gabriel Doe", "123.456.789-01", "gabriel.doe@gmail.com");
+        final var events = new InMemoryEventRepository();
+        final var customers = new InMemoryCustomerRepository();
+        events.create(event);
+        customers.create(customer);
+        new CancelEventUseCase(events).execute(new CancelEventUseCase.Input(event.eventId().value()));
+        final var useCase = new SubscribeCustomerToEventUseCase(customers, events);
+
+        // when
+        final var error = Assertions.assertThrows(ValidationException.class, () ->
+                useCase.execute(new SubscribeCustomerToEventUseCase.Input(customer.customerId().value(), event.eventId().value())));
+
+        // then
+        Assertions.assertEquals("Event is cancelled", error.getMessage());
+        Assertions.assertTrue(events.eventOfId(event.eventId()).orElseThrow().allTickets().isEmpty());
+    }
+
 }
